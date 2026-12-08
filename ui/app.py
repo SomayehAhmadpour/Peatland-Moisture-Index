@@ -34,6 +34,8 @@ from peat_ndwi.interpret import Obs, interpret
 from peat_ndwi.parcels import GeometryError, load_parcels, lonlat_rectangle, reproject, square_box
 from peat_ndwi.staging import DATABASE_URL_ENV, STAGING_SCHEMA, StagingGuardError, engine_for, export_run_dir
 
+from forecast_page import forecast_page, run_forecast_box, run_site
+
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_DIR = ROOT / "output"
 RUN_ROOTS = [OUTPUT_DIR, ROOT / "examples" / "runs"]
@@ -361,9 +363,20 @@ def delete_run(run_dir: Path) -> None:  # button callback: runs before the scrip
     if not is_own_run(run_dir):
         state.manage_message = ("error", "Only runs in output/ can be deleted.")
         return
+    # Show the run that followed it in the list (not the newest), so deleting several runs one after
+    # another works down the list instead of jumping back to the top.
+    before = find_runs()
+    position = before.index(run_dir) if run_dir in before else 0
+    deleted = run_label(str(run_dir))  # read before its manifest is gone
     shutil.rmtree(run_dir)
-    state.pop("run_dir", None)  # fall back to the newest remaining run
-    state.manage_message = ("success", f"Deleted run {run_dir.name}.")
+    state.pop("run_dir", None)
+    remaining = find_runs()
+    if remaining:
+        state.pending_run_dir = remaining[min(position, len(remaining) - 1)]
+        shown = f" Now showing **{run_label(str(state.pending_run_dir))}**."
+    else:
+        shown = ""
+    state.manage_message = ("success", f"Deleted run {deleted}.{shown}")
 
 
 def manage_run(run_dir: Path, manifest: dict) -> None:
@@ -471,20 +484,39 @@ def export_panel(run_dir: Path) -> None:
 
 if "new_analysis" not in st.session_state:
     st.session_state.new_analysis = False
+if "forecast" not in st.session_state:
+    st.session_state.forecast = False
 runs = find_runs()
 
 with st.sidebar:
     st.markdown("### 🛰️ Peatland NDWI")
-    if st.session_state.new_analysis:
-        if runs and st.button("← Back to results", use_container_width=True):
+    if st.session_state.new_analysis or st.session_state.forecast:
+        if (runs or st.session_state.forecast) and st.button("← Back to results", use_container_width=True):
             st.session_state.new_analysis = False
+            st.session_state.forecast = False
             st.rerun()
-    elif st.button("＋ New analysis", use_container_width=True, help="Any point on the map, any dates"):
-        st.session_state.new_analysis = True
-        # Start with nothing selected; the map opens where the last selection was.
-        st.session_state.point = None
-        st.session_state.area_text = {}
-        st.rerun()
+    else:
+        if st.button("＋ New analysis", use_container_width=True, help="Any point on the map, any dates"):
+            st.session_state.new_analysis = True
+            # Start with nothing selected; the map opens where the last selection was.
+            st.session_state.point = None
+            st.session_state.area_text = {}
+            st.rerun()
+        if st.button("📈 Forecast (trained sites)", use_container_width=True, help="Next-month NDWI for the 13 trained peatlands"):
+            st.session_state.forecast = True
+            current_run = st.session_state.get("run_dir")
+            if current_run in runs:
+                # Open the forecast at the site of the selected run (if it is a trained site) ...
+                site = run_site(load_run(str(current_run))["manifest"])
+                if site:
+                    st.session_state.forecast_site = site
+                # ... and come back to the same run afterwards.
+                st.session_state.pending_run_dir = current_run
+            st.rerun()
+
+if st.session_state.forecast:
+    forecast_page()
+    st.stop()
 
 if st.session_state.new_analysis or not runs:
     new_analysis_page()
@@ -655,6 +687,12 @@ with panel_col:
     )  # fmt: skip
     fig.update_yaxes(gridcolor=BORDER)
     st.plotly_chart(fig, use_container_width=True)
+
+    site = run_site(manifest)
+    if site:  # a run of one of the 13 trained sites
+        # whole run (not only the selected period), so last year's month is there too
+        run_accepted = obs_all[(obs_all["parcel_id"] == parcel_id) & (obs_all["status"] == "accepted")]
+        run_forecast_box(site, [(t.date(), float(v)) for t, v in zip(run_accepted["acquired_at"], run_accepted["ndwi_median"])])
 
     st.markdown("**Interpretation** <span style='font-size:11px;color:#64748B'>(rule-based, deterministic)</span>", unsafe_allow_html=True)
     for note in interpret(to_obs(parcel_obs)):
