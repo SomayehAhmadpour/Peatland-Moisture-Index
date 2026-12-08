@@ -228,7 +228,7 @@ def run_forecast_box(observations: list[tuple[date, float]], lat: float, lon: fl
 
     c1, c2 = st.columns(2)
     # The extra numbers go into the labels: a delta value would get a meaningless ↑/↓ arrow.
-    c1.metric(f"Forecast, {month_label(f.target_month)} · ± {f.typical_error}", f"{f.ndwi:.3f}",
+    c1.metric(f"Forecast {month_label(f.target_month)} ±{f.typical_error:.3f}", f"{f.ndwi:.3f}",
               help=f"Predicted median NDWI of {month_label(f.target_month, '%B %Y')}; "
                    f"± the model's typical error (test MAE)")  # fmt: skip
     if real is None:
