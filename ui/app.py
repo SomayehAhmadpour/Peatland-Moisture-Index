@@ -539,7 +539,10 @@ with st.sidebar:
     parcel_by_id = {p["parcel_id"]: p for p in parcels}
 
     parcel_ids = sorted(parcel_by_id, key=lambda i: list(PARCEL_COLOURS).index(parcel_by_id[i]["kind"]) if parcel_by_id[i]["kind"] in PARCEL_COLOURS else 9)
-    parcel_id = st.selectbox("Parcel", parcel_ids, format_func=lambda i: parcel_by_id[i]["name"])
+    # One key per run: two runs whose parcels have the same name ("My box") would otherwise share
+    # this widget, and the second run would get the first run's parcel id.
+    parcel_id = st.selectbox("Parcel", parcel_ids, format_func=lambda i: parcel_by_id[i]["name"],
+                             key=f"parcel_{run_dir.name}")  # fmt: skip
 
     first, last = obs_all["acquired_at"].min().date(), obs_all["acquired_at"].max().date()
     date_from, date_to = st.slider("Period", min_value=first, max_value=last, value=(first, last), format="YYYY-MM")
