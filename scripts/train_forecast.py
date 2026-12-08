@@ -96,7 +96,7 @@ def main():
     out = {
         "model": "Linear regression, Model 4 (monthly)",
         "target": "median NDWI of the next month",
-        "trained_on_years": "2017-2024",
+        "trained_on_years": "2018-2024",
         "features": features,
         "coefficients": dict(zip(features, final.coef_.round(8).tolist())),
         "intercept": round(float(final.intercept_), 8),

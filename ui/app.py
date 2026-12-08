@@ -363,9 +363,20 @@ def delete_run(run_dir: Path) -> None:  # button callback: runs before the scrip
     if not is_own_run(run_dir):
         state.manage_message = ("error", "Only runs in output/ can be deleted.")
         return
+    # Show the run that followed it in the list (not the newest), so deleting several runs one after
+    # another works down the list instead of jumping back to the top.
+    before = find_runs()
+    position = before.index(run_dir) if run_dir in before else 0
+    deleted = run_label(str(run_dir))  # read before its manifest is gone
     shutil.rmtree(run_dir)
-    state.pop("run_dir", None)  # fall back to the newest remaining run
-    state.manage_message = ("success", f"Deleted run {run_dir.name}.")
+    state.pop("run_dir", None)
+    remaining = find_runs()
+    if remaining:
+        state.pending_run_dir = remaining[min(position, len(remaining) - 1)]
+        shown = f" Now showing **{run_label(str(state.pending_run_dir))}**."
+    else:
+        shown = ""
+    state.manage_message = ("success", f"Deleted run {deleted}.{shown}")
 
 
 def manage_run(run_dir: Path, manifest: dict) -> None:
