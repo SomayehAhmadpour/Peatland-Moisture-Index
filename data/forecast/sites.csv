@@ -1,0 +1,14 @@
+site_id,name,state,lat,lon,source,note
+wurzacher_ried,Wurzacher Ried (Haidgauer Hochmoor),Baden-Württemberg,47.926242,9.877493,Peatland Moisture Index (box wr-core-100m),"open raised bog, checked on satellite imagery"
+wildseemoor,Wildseemoor (Kaltenbronn),Baden-Württemberg,48.714711,8.463291,"OpenStreetMap wetland=bog, largest area within 5 km (190.8 ha)",point 642 m inside the bog edge; to check on a satellite map
+federseeried,Federseeried,Baden-Württemberg,48.045089,9.647189,"OpenStreetMap wetland=bog, largest area within 5 km (7.6 ha)",point 81 m inside the bog edge; to check on a satellite map
+pfrunger_burgweiler_ried,Pfrunger-Burgweiler Ried,Baden-Württemberg,47.911008,9.386909,"OpenStreetMap wetland=bog, largest area within 5 km (26.2 ha)",point 155 m inside the bog edge; to check on a satellite map
+murnauer_moos,Murnauer Moos,Bavaria,47.649015,11.184666,"OpenStreetMap wetland=bog, largest area within 5 km (594.5 ha)",point 734 m inside the bog edge; to check on a satellite map
+kendlmuehlfilzen,Kendlmühlfilzen,Bavaria,47.799147,12.437421,"OpenStreetMap wetland=bog, largest area within 5 km (241.2 ha)",point 537 m inside the bog edge; to check on a satellite map
+hinterzartener_moor,Hinterzartener Moor,Baden-Württemberg,47.908216,8.107872,"OpenStreetMap wetland=bog, largest area within 5 km (7.2 ha)",point 101 m inside the bog edge; to check on a satellite map
+schwarzes_moor,Schwarzes Moor (Rhön),Bavaria,50.514898,10.065364,"OpenStreetMap wetland=bog, largest area within 5 km (43.5 ha)",point 249 m inside the bog edge; to check on a satellite map
+rotes_moor,Rotes Moor (Rhön),Hesse,50.516393,9.979678,"OpenStreetMap wetland=bog, largest area within 5 km (6.6 ha)",point 73 m inside the bog edge; to check on a satellite map
+grosses_torfmoor,Großes Torfmoor,North Rhine-Westphalia,52.325741,8.692289,"OpenStreetMap wetland=bog, largest area within 5 km (250.8 ha)",point 577 m inside the bog edge; to check on a satellite map
+esterweger_dose,Esterweger Dose,Lower Saxony,53.040275,7.625858,"OpenStreetMap wetland=bog, largest area within 5 km (4615.0 ha)",point 2549 m inside the bog edge; to check on a satellite map
+radauer_born_harz,Radauer Born (Harz),Lower Saxony,51.786885,10.577986,"OpenStreetMap wetland=bog, largest area within 5 km (55.0 ha)",point 247 m inside the bog edge; to check on a satellite map
+grosses_moor_gifhorn,Großes Moor (Gifhorn),Lower Saxony,52.572221,10.627192,"OpenStreetMap wetland=bog, largest area within 5 km (40.8 ha)",point 187 m inside the bog edge; to check on a satellite map
