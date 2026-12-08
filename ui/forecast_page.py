@@ -1,7 +1,9 @@
-"""Dashboard page: next-month NDWI forecast for the 13 trained peatland sites.
+"""Next-month NDWI forecast in the dashboard (Linear Model 6, models/ndwi_forecast_any_point.json).
 
-Uses the bundled training data in data/forecast/ (real accepted NDWI and
-monthly Open-Meteo weather) and the model in models/ndwi_forecast_monthly.json.
+- forecast_page(): the 13 trained sites, with the bundled training data in data/forecast/
+  (real accepted NDWI and monthly Open-Meteo weather); any month can be chosen.
+- run_forecast_box(): a small forecast inside any run, from the run's own satellite values
+  and live Open-Meteo weather at the parcel.
 """
 
 from __future__ import annotations
@@ -15,11 +17,16 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from peat_ndwi.forecast import (
-    ForecastError, Forecast, build_inputs, forecast_next_month, load_model, monthly_ndwi, shift_month,
+    Forecast, forecast_next_month, load_model, monthly_ndwi, possible_months, shift_month,
 )  # fmt: skip
+from peat_ndwi.weather import WeatherError, monthly_weather
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "forecast"
 DEFAULT_SITE = "wurzacher_ried"
+TRAINED_BOX_M2 = 100 * 100  # the trained sites are 100 m boxes
+TRAINED_MATCH_M = 50  # a parcel counts as a trained site only this close to its point
+# a point whose average NDWI is this far outside the trained sites' averages is unlike the training peatlands
+UNLIKE_MARGIN = 0.1
 WEATHER_COLUMNS = ["rain_mm", "et0_mm", "temp_mean_c"]
 INPUT_LABELS = {
     "ndwi_this_month": "NDWI this month (median)",
@@ -30,6 +37,7 @@ INPUT_LABELS = {
     "temp_mean_c": "Mean temperature this month (°C)",
     "rain_3m": "Rain, last 3 months (mm)",
     "et0_3m": "Evapotranspiration, last 3 months (mm)",
+    "site_mean_ndwi": "Average NDWI of the site",
 }
 
 
@@ -74,18 +82,6 @@ def trained_site_at(lat: float, lon: float, max_m: float = 500) -> str | None:
     return best
 
 
-def possible_months(model: dict, site: str, ndwi_by_month: dict, weather: dict) -> list[str]:
-    """Months (April-September) for which all inputs exist, newest first."""
-    months = []
-    for month in sorted(ndwi_by_month, reverse=True):
-        try:
-            build_inputs(model, site, month, ndwi_by_month, weather)
-            months.append(month)
-        except ForecastError:
-            pass
-    return months
-
-
 def forecast_chart(ndwi_by_month: dict, f: Forecast, real: float | None) -> go.Figure:
     first_year = int(f.target_month[:4]) - 3
     history = sorted((m, v) for m, v in ndwi_by_month.items() if int(m[:4]) >= first_year and m <= f.from_month)
@@ -120,20 +116,25 @@ def forecast_page() -> None:
     model = load_model()
     obs, weather, names = load_forecast_data()
 
+    sites = sorted(model["trained_sites"])
+    metrics = model["metrics"]
+
     st.markdown("## Next-month NDWI forecast")
     st.caption(
-        f"{model['model']} · trained on {model['trained_on_years']} for {len(model['sites'])} German peatlands · "
-        f"typical error (test 2025–2026): ±{model['metrics']['test_MAE']} NDWI · "
-        "available only for the trained sites, May to October."
+        f"{model['model']} · trained on {model['trained_on_years']} for {len(sites)} German peatlands · "
+        f"typical error (test 2025–2026): ±{metrics['test_MAE']} NDWI for these sites, "
+        f"±{metrics['test_MAE_unseen_site']} for a site the model has not seen · forecasts May to October. "
+        "This page shows the trained sites; every run also has a forecast box for its own parcel."
     )
 
     with st.sidebar:
         # The dashboard sets forecast_site to the site of the selected run (see app.py).
-        if st.session_state.get("forecast_site") not in model["sites"]:
-            st.session_state.forecast_site = DEFAULT_SITE if DEFAULT_SITE in model["sites"] else model["sites"][0]
-        site = st.selectbox("Site", model["sites"], key="forecast_site", format_func=lambda s: names.get(s, s))
+        if st.session_state.get("forecast_site") not in sites:
+            st.session_state.forecast_site = DEFAULT_SITE if DEFAULT_SITE in sites else sites[0]
+        site = st.selectbox("Site", sites, key="forecast_site", format_func=lambda s: names.get(s, s))
+        site_mean = model["trained_sites"][site]
         ndwi_by_month = monthly_ndwi(obs.get(site, []))
-        months = possible_months(model, site, ndwi_by_month, weather.get(site, {}))
+        months = possible_months(ndwi_by_month, weather.get(site, {}), site_mean)
         if not months:
             st.warning("Not enough data for a forecast at this site.")
             st.stop()
@@ -142,7 +143,7 @@ def forecast_page() -> None:
             format_func=lambda m: f"{month_label(m)} → {month_label(shift_month(m, 1))}",
         )  # fmt: skip
 
-    f = forecast_next_month(model, site, month, obs[site], weather[site])
+    f = forecast_next_month(model, month, obs[site], weather[site], site_mean)
     real = ndwi_by_month.get(f.target_month)
     target_label = month_label(f.target_month, "%B %Y")
 
@@ -150,12 +151,14 @@ def forecast_page() -> None:
     k1.metric(f"Forecast for {target_label}", f"{f.ndwi:.3f}", help="Predicted median NDWI of the month")
     k2.metric("Likely range", f"{f.ndwi - f.typical_error:.3f} to {f.ndwi + f.typical_error:.3f}",
               help="Forecast ± the model's typical error (test MAE)")
-    k3.metric(f"NDWI {month_label(month)}", f"{f.inputs['ndwi_this_month']:.3f}",
-              f"{f.ndwi - f.inputs['ndwi_this_month']:+.3f} forecast change", delta_color="off")
+    # The extra numbers go into the labels: a delta value would get a meaningless ↑/↓ arrow.
+    k3.metric(f"NDWI {month_label(month)} · forecast change {f.ndwi - f.inputs['ndwi_this_month']:+.3f}",
+              f"{f.inputs['ndwi_this_month']:.3f}")  # fmt: skip
     if real is None:
         k4.metric("Real value", "not known yet")
     else:
-        k4.metric("Real value", f"{real:.3f}", f"error {f.ndwi - real:+.3f}", delta_color="off")
+        k4.metric(f"Real value · error {f.ndwi - real:+.3f}", f"{real:.3f}",
+                  help="Error = forecast minus real value")  # fmt: skip
 
     chart_col, input_col = st.columns([7, 5], gap="medium")
     with chart_col:
@@ -168,7 +171,8 @@ def forecast_page() -> None:
                 for key, label in INPUT_LABELS.items()]
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
         st.caption("Less negative NDWI = wetter. Every input is from the forecast month or earlier; "
-                   "only real satellite values are used, no interpolated ones.")
+                   "only real satellite values are used, no interpolated ones. "
+                   f"Average NDWI of the site: its April–September months {model['trained_on_years']}.")
 
 
 def run_site(manifest: dict) -> str | None:
@@ -179,29 +183,73 @@ def run_site(manifest: dict) -> str | None:
     return None
 
 
-def run_forecast_box(site: str, observations: list[tuple[date, float]]) -> None:
-    """Small next-month forecast for a run of a trained site, from the run's own satellite values."""
+@st.cache_data(ttl=6 * 3600, show_spinner="Getting the weather from Open-Meteo …")
+def live_weather(lat: float, lon: float, start: date, end: date) -> dict:
+    """Monthly weather of a point (cached for six hours, per point and period)."""
+    return monthly_weather(lat, lon, start, end)
+
+
+def run_forecast_box(observations: list[tuple[date, float]], lat: float, lon: float, area_m2: float) -> None:
+    """Next-month forecast for the selected parcel of any run.
+
+    NDWI: the run's own accepted observations. Weather: Open-Meteo at the parcel centre.
+    Site average: stored in the model for the 13 trained sites (a 100 m box at the site's point),
+    otherwise from the parcel's own months.
+    """
     model = load_model()
-    _, weather, _ = load_forecast_data()
+    is_box = abs(area_m2 - TRAINED_BOX_M2) < 0.05 * TRAINED_BOX_M2
+    site = trained_site_at(lat, lon, max_m=TRAINED_MATCH_M) if is_box else None
+    site_mean = model["trained_sites"].get(site) if site else None
     ndwi_by_month = monthly_ndwi(observations)
-    months = possible_months(model, site, ndwi_by_month, weather.get(site, {}))
 
     st.markdown("**Next-month forecast** <span style='font-size:11px;color:#64748B'>(linear regression)</span>",
-                unsafe_allow_html=True)
+                unsafe_allow_html=True)  # fmt: skip
+    if not ndwi_by_month:
+        st.info("No clear April–October image in this run, so no forecast.")
+        return
+    # weather from two months before the first image (3-month sums) to today
+    first = min(ndwi_by_month)
+    start = date.fromisoformat(shift_month(first, -2) + "-01")
+    try:
+        weather = live_weather(round(lat, 4), round(lon, 4), start, date.today())
+    except WeatherError as exc:
+        st.warning(f"No forecast: {exc}")
+        return
+
+    months = possible_months(ndwi_by_month, weather, site_mean)
     if not months:
-        st.info("Not enough data in this run for a forecast: it needs a clear image in an April–September month "
-                "and in the month after it one year earlier.")
+        st.info("Not enough data in this run for a forecast. It needs a clear image in an April–September month, "
+                "in the month after it one year earlier, and in at least 3 April–September months in all, "
+                "so a run of at least about one year.")  # fmt: skip
         return
     month = months[0]  # the newest month with all inputs
-    f = forecast_next_month(model, site, month, observations, weather[site])
+    f = forecast_next_month(model, month, observations, weather, site_mean)
     real = ndwi_by_month.get(f.target_month)
 
     c1, c2 = st.columns(2)
-    c1.metric(f"Forecast for {month_label(f.target_month, '%B %Y')}", f"{f.ndwi:.3f}",
-              f"± {f.typical_error} typical error", delta_color="off")
+    # The extra numbers go into the labels: a delta value would get a meaningless ↑/↓ arrow.
+    c1.metric(f"Forecast, {month_label(f.target_month)} · ± {f.typical_error}", f"{f.ndwi:.3f}",
+              help=f"Predicted median NDWI of {month_label(f.target_month, '%B %Y')}; "
+                   f"± the model's typical error (test MAE)")  # fmt: skip
     if real is None:
         c2.metric("Real value", "not known yet")
     else:
-        c2.metric("Real value", f"{real:.3f}", f"error {f.ndwi - real:+.3f}", delta_color="off")
-    st.caption(f"From {month_label(month, '%B %Y')}: this run's satellite images (monthly median "
-               f"{f.inputs['ndwi_this_month']:.3f}) and Open-Meteo weather. Other months: 📈 Forecast in the sidebar.")
+        c2.metric(f"Real value · error {f.ndwi - real:+.3f}", f"{real:.3f}",
+                  help="Error = forecast minus real value")  # fmt: skip
+    source = (f"From {month_label(month, '%B %Y')}: this run's satellite images (monthly median "
+              f"{f.inputs['ndwi_this_month']:.3f}) and Open-Meteo weather at the parcel.")  # fmt: skip
+    if lat < 0:
+        st.warning("Southern hemisphere: the seasons are reversed here. The model learned the northern growing "
+                   "season (April–October in Germany), so this forecast is probably unreliable.")  # fmt: skip
+    trained_means = model["trained_sites"].values()
+    low, high = min(trained_means) - UNLIKE_MARGIN, max(trained_means) + UNLIKE_MARGIN
+    if not f.trained_site and not low <= f.inputs["site_mean_ndwi"] <= high:
+        st.warning(f"This surface is unlike the training peatlands: its average NDWI is "
+                   f"{f.inputs['site_mean_ndwi']:.2f}, theirs {min(trained_means):.2f} to {max(trained_means):.2f} "
+                   "(for example open water or a field). The forecast is probably unreliable here.")  # fmt: skip
+    if f.trained_site:
+        st.caption(f"{source} A trained site: the model knows its average NDWI. Other months: 📈 Forecast in the sidebar.")
+    else:
+        st.caption(f"{source} Not one of the 13 trained sites, so its own average NDWI "
+                   f"({f.inputs['site_mean_ndwi']:.3f}) is used and the typical error is larger. The model was "
+                   "trained on German peatlands; for other surfaces or climates its error is not known.")  # fmt: skip

@@ -1,0 +1,50 @@
+{
+  "model": "Linear regression, Model 6 (monthly, any point)",
+  "target": "median NDWI of the next month",
+  "trained_on_years": "2018-2024",
+  "features": [
+    "ndwi_this_month",
+    "month_of_year",
+    "rain_mm",
+    "et0_mm",
+    "temp_mean_c",
+    "ndwi_next_month_last_year",
+    "rain_3m",
+    "et0_3m",
+    "site_mean_ndwi"
+  ],
+  "coefficients": {
+    "ndwi_this_month": 0.29933927,
+    "month_of_year": 0.01323198,
+    "rain_mm": -0.00011775,
+    "et0_mm": 0.00083478,
+    "temp_mean_c": -0.00771123,
+    "ndwi_next_month_last_year": 0.38515001,
+    "rain_3m": 5.817e-05,
+    "et0_3m": 3.863e-05,
+    "site_mean_ndwi": 0.48038193
+  },
+  "intercept": 0.01942379,
+  "site_mean_ndwi": "average monthly NDWI (April-September) of the point, from the months before",
+  "trained_sites": {
+    "esterweger_dose": -0.535008,
+    "federseeried": -0.647811,
+    "grosses_moor_gifhorn": -0.607078,
+    "grosses_torfmoor": -0.624119,
+    "hinterzartener_moor": -0.662824,
+    "kendlmuehlfilzen": -0.661377,
+    "murnauer_moos": -0.652201,
+    "pfrunger_burgweiler_ried": -0.634722,
+    "radauer_born_harz": -0.617299,
+    "rotes_moor": -0.647923,
+    "schwarzes_moor": -0.659532,
+    "wildseemoor": -0.658735,
+    "wurzacher_ried": -0.642642
+  },
+  "metrics": {
+    "validation_MAE": 0.0409,
+    "test_MAE": 0.03,
+    "test_R2": 0.646,
+    "test_MAE_unseen_site": 0.0331
+  }
+}

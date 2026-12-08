@@ -8,11 +8,11 @@ per parcel and date, and every number can be traced back to the exact Sentinel-2
 
 - **Dashboard:** browse runs on a satellite map with KPIs, time series and a plain-language interpretation, or start a
   **new analysis** anywhere: click a point or enter a longitude/latitude range, pick the dates, press *Run*.
-- **Forecast:** next month's NDWI for 13 German peatlands from a linear regression on satellite data and weather
-  (test error ±0.03), on its own page and inside the runs of those sites ([details](#next-month-forecast-13-trained-peatlands)).
+- **Forecast:** next month's NDWI for the parcel of any run, from a linear regression on its satellite data and live
+  weather, trained on 13 German peatlands (test error ±0.03) ([details](#next-month-forecast)).
 - **Pipeline:** finds scenes through a public STAC API (no account needed), reads only the pixels it needs, and
   writes CSV/GeoJSON with full provenance, optionally to PostGIS.
-- **Checked:** 149 automated tests (run on every push by [GitHub Actions](.github/workflows/tests.yml)), a [quality report](QUALITY_REPORT.md), and an [evaluation](#evaluation) against
+- **Checked:** 159 automated tests (run on every push by [GitHub Actions](.github/workflows/tests.yml)), a [quality report](QUALITY_REPORT.md), and an [evaluation](#evaluation) against
   published NDWI (a peat bog agrees within RMSE 0.04 over five years).
 - **Worked example:** the **Wurzacher Ried** raised bog in Baden-Württemberg (nature reserve NSG 4.035), real data
   2021–2026, in [`examples/`](examples/). Synthetic data is used only in tests and the offline demo, and is
@@ -44,7 +44,7 @@ wheel (needed for Docker on Apple Silicon), and 1.5.1, which has one, requires P
 install 3.12 automatically.
 
 **Contents:** [Quick start](#quick-start) · [Using the dashboard](#using-the-dashboard) ·
-[Next-month forecast](#next-month-forecast-13-trained-peatlands) · [What can I change, and where?](#what-can-i-change-and-where) · [Command line](#command-line) ·
+[Next-month forecast](#next-month-forecast) · [What can I change, and where?](#what-can-i-change-and-where) · [Command line](#command-line) ·
 [How it works](#how-it-works) · [Data provenance](#data-provenance) · [Method](#method) ·
 [Database](#database-schema-ndwi_staging) · [Tests](#tests) · [Evaluation](#evaluation) ·
 [Assumptions and limitations](#assumptions-and-limitations) · [Troubleshooting](#troubleshooting) ·
@@ -78,7 +78,7 @@ cd Peatland-Moisture-Index
 colima start --vm-type vz --vz-rosetta   # macOS with Colima only: start the Docker engine
 cp .env.example .env                     # once: choose a local database password (.env is git-ignored)
 docker compose build                     # again after every code change or git pull
-docker compose run --rm tests            # optional: all 149 tests → "149 passed"
+docker compose run --rm tests            # optional: all 159 tests → "159 passed"
 docker compose up -d ui                  # dashboard → http://localhost:8501
 ```
 
@@ -86,7 +86,7 @@ docker compose up -d ui                  # dashboard → http://localhost:8501
 
 ```bash
 uv sync                                       # exact versions from uv.lock
-uv run pytest                                 # optional: 147 offline tests in < 2 s
+uv run pytest                                 # optional: 157 offline tests in < 2 s
 uv run --group ui streamlit run ui/app.py     # dashboard → http://localhost:8501 (Ctrl+C to stop)
 ```
 
@@ -135,22 +135,27 @@ needs no database or network.
   from `output/`.
 - **Export to PostGIS** sends the selected run to a database of your choice (see [Database](#database-schema-ndwi_staging)).
 
-## Next-month forecast (13 trained peatlands)
+## Next-month forecast
 
-A linear regression predicts the **median NDWI of next month** for 13 German raised bogs and fens, from this month's
-satellite data and weather. It is available for the trained sites only, for the months May to October.
+A linear regression predicts the **median NDWI of next month** for any point, from this month's satellite data and
+weather. It was trained on 13 German raised bogs and fens and forecasts the months May to October.
 
 **In the dashboard**
 
-- **📈 Forecast (trained sites)** in the sidebar opens a forecast page at the site of the selected run (or Wurzacher
-  Ried). Choose any site and any month from April to September: you get the forecast for the following month, the
-  likely range (± the typical error), the real value and the error when that month is already known, a chart of the
-  last years, and the inputs that were used.
-- **In a run** of one of the 13 sites (a point within 500 m of a site), a **Next-month forecast** box under the time
-  series shows the forecast from the newest month that has all inputs, computed from the run's own accepted
-  observations.
+- **In every run**, a **Next-month forecast** box under the time series shows the forecast for the selected parcel,
+  from the newest month that has all inputs: the parcel's own accepted observations and the monthly weather at its
+  centre, fetched live from [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api) (no account needed).
+  It needs about one year of data: a clear image in the month, in the target month one year earlier, and in at
+  least 3 April–September months in all. If the parcel's average NDWI is far from that of the training peatlands
+  (open water, fields), or the point is in the southern hemisphere (reversed seasons), the box warns that the
+  forecast is probably unreliable.
+- **📈 Forecast (trained sites)** in the sidebar opens a page for the 13 trained sites, at the site of the selected
+  run (or Wurzacher Ried). Choose a site and any month from April to September: you get the forecast for the
+  following month, the likely range (± the typical error), the real value and the error when that month is already
+  known, a chart of the last years, and the inputs that were used.
 
-**The model** (Linear Regression, scikit-learn for training only; prediction is a weighted sum in plain Python):
+**The model** (Model 6: Linear Regression, scikit-learn for training only; prediction is a weighted sum in plain
+Python):
 
 | Input | Meaning |
 |---|---|
@@ -159,25 +164,38 @@ satellite data and weather. It is available for the trained sites only, for the 
 | `month_of_year` | 4–9 (April to September) |
 | `rain_mm`, `et0_mm`, `temp_mean_c` | rain, reference evapotranspiration and mean temperature of the month |
 | `rain_3m`, `et0_3m` | rain and evapotranspiration of the last three months |
-| `site_*` | one column per site (Esterweger Dose is the reference) |
+| `site_mean_ndwi` | the point's average NDWI (April–September): stored for the 13 trained sites (2018–2024), otherwise the mean of the point's own months up to the forecast month |
+
+The average NDWI replaces one column per site (Model 4 of the analysis), which would only work for the trained sites.
+A trained site counts as such when the parcel is a 100 m box within 50 m of the site's point.
 
 - **Data** ([`data/forecast/`](data/forecast/)): NDWI 2018–2026 from this pipeline's method (100 m box, ≥ 80 % clear
-  pixels, real observations only, never interpolated) and daily weather from the
-  [Open-Meteo archive](https://open-meteo.com/en/docs/historical-weather-api), summed or averaged per month.
+  pixels, real observations only, never interpolated) and daily weather from the Open-Meteo archive, summed or
+  averaged per month. The live weather of the dashboard is identical to these files (checked for all 119 months of
+  two sites).
 - **Split by time:** trained 2018–2022, validated 2023–2024, tested 2025–2026. The saved model is refitted on
   2018–2024.
-- **Accuracy:** validation MAE 0.040 (R² 0.48); **test MAE 0.030 (R² 0.65)**. For comparison, the monthly NDWI of
-  these sites (April–October) lies between −0.79 and −0.37, median −0.66.
-- **Stored as** coefficients in [`models/ndwi_forecast_monthly.json`](models/ndwi_forecast_monthly.json); the code is
-  in [`src/peat_ndwi/forecast.py`](src/peat_ndwi/forecast.py) and [`ui/forecast_page.py`](ui/forecast_page.py).
+- **Accuracy:**
+
+  | | MAE | R² |
+  |---|---|---|
+  | Validation 2023–2024 | 0.041 | 0.46 |
+  | **Test 2025–2026, the 13 trained sites** | **0.030** | **0.65** |
+  | Test 2025–2026, a site the model has never seen (trained on the other 12, mean of 13 sites) | 0.033 | |
+  | For comparison: "same as this month" (validation) | 0.054 | |
+
+  The monthly NDWI of these sites (April–October) lies between −0.79 and −0.37, median −0.66.
+- **Stored as** coefficients in [`models/ndwi_forecast_any_point.json`](models/ndwi_forecast_any_point.json); the
+  code is in [`src/peat_ndwi/forecast.py`](src/peat_ndwi/forecast.py), [`src/peat_ndwi/weather.py`](src/peat_ndwi/weather.py)
+  and [`ui/forecast_page.py`](ui/forecast_page.py).
 
 **Commands** (from the repository root):
 
 ```bash
-# Retrain the model from data/forecast/ and rewrite models/ndwi_forecast_monthly.json
+# Retrain the model from data/forecast/ and rewrite models/ndwi_forecast_any_point.json
 uv run --group ui --with scikit-learn python scripts/train_forecast.py
 
-# Create one dashboard run per site in output/ (about 5–10 minutes per site from 2023)
+# Create one dashboard run per trained site in output/ (about 5–10 minutes per site from 2023)
 uv run python scripts/run_trained_sites.py --start 2023-01-01
 uv run python scripts/run_trained_sites.py --sites federseeried --start 2026-06-01 --end 2026-06-30   # quick test
 ```
@@ -185,9 +203,10 @@ uv run python scripts/run_trained_sites.py --sites federseeried --start 2026-06-
 `run_trained_sites.py` uses the same Sentinel-2 tile as the training data for each site. Four sites lie where two
 tiles overlap; on the other tile the pixels, and so the forecast, would differ slightly.
 
-**Limitations:** only the 13 trained sites (the site columns do not exist for a new point); weather comes from the
-bundled files (up to November 2026), not live; a forecast needs a clear image in the month and in the target month
-of the year before; monthly medians from only one or two clear images are noisy.
+**Limitations:** trained on 13 German peatlands only: for other surfaces (water, fields, forest) or climates, and in
+the southern hemisphere, the error is not known; the box needs internet access for the weather; a forecast needs a
+clear image in the month and in the target month of the year before; monthly medians from only one or two clear
+images are noisy.
 
 ## What can I change, and where?
 
@@ -476,9 +495,9 @@ Validation SQL: [`examples/validation_queries.sql`](examples/validation_queries.
 
 ## Tests
 
-`uv run pytest` runs 147 offline tests in under two seconds; `docker compose run --rm tests` runs all 149, adding two
+`uv run pytest` runs 157 offline tests in under two seconds; `docker compose run --rm tests` runs all 159, adding two
 PostGIS round trips (the `ndwi_staging` writer, and the export into a fresh schema that is dropped afterwards).
-[GitHub Actions](.github/workflows/tests.yml) runs all 149 against a PostGIS service on every push.
+[GitHub Actions](.github/workflows/tests.yml) runs all 159 against a PostGIS service on every push.
 Synthetic scene ids start with `SYNTHETIC_`, so test data can never overwrite real rows.
 
 - **NDWI:** known values; zero denominator (NaN, no warning); negative reflectance; out-of-range values; nodata
@@ -493,8 +512,10 @@ Synthetic scene ids start with `SYNTHETIC_`, so test data can never overwrite re
   monitoring table.
 - **New analysis and re-runs:** CRS per UTM zone, automatic tile choice, point and area runs, coordinate parsing, the
   400 km² limit, an area outside every tile.
-- **Forecast:** month arithmetic, monthly medians, the model inputs and errors (missing month, outside April–September,
-  unknown site), the weighted sum against the saved model.
+- **Forecast:** month arithmetic, monthly medians, the point's average NDWI, the model inputs and errors (missing
+  month, outside April–September, too few months), the typical error for trained and new points, the saved model.
+- **Weather:** monthly sums and means, incomplete months, leap years, the Open-Meteo request and its errors
+  (no network, too many requests), all without network access.
 - **PostGIS:** refused schemas, CSV typing, reprojection to EPSG:25832; a second run with other thresholds adds
   rows and keeps its own scene decisions; run folders written before the thresholds digest get the same keys.
 
@@ -556,11 +577,11 @@ places and dates — full details in [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 ```
 README.md, QUALITY_REPORT.md   documentation and quality/error report
-src/peat_ndwi/   config · parcels · scenes · sources (STAC/COG) · ndwi · zonal · pipeline · outputs · staging · report · interpret · synthetic · adhoc · forecast · cli
+src/peat_ndwi/   config · parcels · scenes · sources (STAC/COG) · ndwi · zonal · pipeline · outputs · staging · report · interpret · synthetic · adhoc · forecast · weather · cli
 ui/              Streamlit dashboard (optional `ui` dependency group)
 config/          example configuration (no secrets)
 data/parcels/    committed OSM parcel snapshot (ODbL)
-data/forecast/   training data of the forecast: NDWI and Open-Meteo weather of the 13 sites
+data/forecast/   training data of the forecast: NDWI and Open-Meteo weather of the 13 trained sites
 models/          the forecast model (coefficients as JSON)
 alembic/         ndwi_staging migrations (0001 tables, 0002 per-run scene decisions + thresholds key)
 .github/         GitHub Actions: all tests against PostGIS on every push

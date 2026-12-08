@@ -688,11 +688,14 @@ with panel_col:
     fig.update_yaxes(gridcolor=BORDER)
     st.plotly_chart(fig, use_container_width=True)
 
-    site = run_site(manifest)
-    if site:  # a run of one of the 13 trained sites
-        # whole run (not only the selected period), so last year's month is there too
-        run_accepted = obs_all[(obs_all["parcel_id"] == parcel_id) & (obs_all["status"] == "accepted")]
-        run_forecast_box(site, [(t.date(), float(v)) for t, v in zip(run_accepted["acquired_at"], run_accepted["ndwi_median"])])
+    # Forecast for the selected parcel, from the whole run (not only the selected period),
+    # so that last year's month and the parcel's average NDWI are there too.
+    run_accepted = obs_all[(obs_all["parcel_id"] == parcel_id) & (obs_all["status"] == "accepted")]
+    centre = parcel["geometry"].centroid
+    run_forecast_box(
+        [(t.date(), float(v)) for t, v in zip(run_accepted["acquired_at"], run_accepted["ndwi_median"])],
+        lat=centre.y, lon=centre.x, area_m2=parcel["area_m2"],
+    )  # fmt: skip
 
     st.markdown("**Interpretation** <span style='font-size:11px;color:#64748B'>(rule-based, deterministic)</span>", unsafe_allow_html=True)
     for note in interpret(to_obs(parcel_obs)):
